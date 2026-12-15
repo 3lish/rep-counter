@@ -44,3 +44,17 @@ html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: h
 #go { margin-top: 18px; font: 700 22px inherit; font-family: inherit; padding: 18px 36px; border-radius: 16px; border: 0;
   background: #22e07a; color: #000; }
 #start.hidden { display: none; }
+
+#rec { position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 150px); z-index: 6;
+  display: flex; align-items: center; gap: 8px; font: 700 17px inherit; font-family: inherit; color: #fff;
+  padding: 12px 18px; border-radius: 28px; border: 2px solid #fff; background: rgba(0,0,0,.55); backdrop-filter: blur(8px); }
+#rec .dot { width: 16px; height: 16px; border-radius: 50%; background: #ff3b30; }
+#rec.on { background: #ff3b30; border-color: #ff3b30; }
+#rec.on .dot { background: #fff; border-radius: 3px; }
+#saved { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.92); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+#saved.hidden { display: none; }
+#savedVid { max-width: 80%; max-height: 50vh; border-radius: 14px; background: #111; }
+#saveBtn { font: 700 20px inherit; font-family: inherit; padding: 16px 32px; border-radius: 14px; border: 0; background: #22e07a; color: #000; }
+#dlLink { color: #9cf; font-size: 16px; }
+#closeSaved { font: 600 16px inherit; font-family: inherit; padding: 10px 24px; border-radius: 12px; border: 0; background: #444; color: #fff; }

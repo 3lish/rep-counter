@@ -26,6 +26,16 @@
   <button id="flip" title="Switch camera" aria-label="Switch camera">⟲</button>
 </header>
 
+<button id="rec" aria-label="Record video"><span class="dot"></span><span id="recTxt">REC</span></button>
+
+<div id="saved" class="hidden">
+  <video id="savedVid" playsinline muted loop autoplay></video>
+  <p>Video ready. It is only on this phone.</p>
+  <button id="saveBtn">Save video</button>
+  <a id="dlLink" download>Download video</a>
+  <button id="closeSaved">Close</button>
+</div>
+
 <section id="hud">
   <div id="repsBox"><div id="reps">0</div><div class="lbl">REPS</div></div>
   <div id="angleBox">
@@ -48,7 +58,7 @@
 <div id="start">
   <h1>Rep Counter</h1>
   <p>Live body tracking. Counts squats and curls and shows your range of motion.</p>
-  <p class="small">Everything runs on this phone. No video is uploaded, saved or shared.</p>
+  <p class="small">Everything runs on this phone. No video is uploaded. A video is saved only when you tap REC, and only on this phone.</p>
   <button id="go">Start camera</button>
   <p class="small" id="status"></p>
 </div>

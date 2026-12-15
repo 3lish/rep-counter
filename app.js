@@ -80,6 +80,7 @@ $('go').addEventListener('click', async () => {
 });
 
 $('flip').addEventListener('click', async () => {
+  if (rec) return; // keep one camera for the whole recording
   facing = facing === 'user' ? 'environment' : 'user';
   try { await startCamera(); } catch (e) { console.error(e); }
 });
@@ -109,6 +110,7 @@ function loop() {
     lastVideoTime = video.currentTime;
     const res = landmarker.detectForVideo(video, now);
     draw(res.landmarks && res.landmarks[0], res.worldLandmarks && res.worldLandmarks[0]);
+    if (rec) composeFrame();
     fpsN++;
     if (now - fpsT > 1000) { fps = (fpsN * 1000) / (now - fpsT); fpsN = 0; fpsT = now; }
   }
@@ -198,5 +200,108 @@ function onRep(rep) {
   ui.bestRom.textContent = `best ROM ${Math.round(best)}°`;
   if (navigator.vibrate) navigator.vibrate(60);
 }
+
+// ---------- recording (stays on this phone) ----------
+// The live view (camera + skeleton + angle) and the rep count are drawn into one canvas,
+// recorded with MediaRecorder (mp4 on iPhone Safari) and handed to the share sheet / a download link.
+// Nothing is uploaded: the file only exists in this page's memory until you save it.
+const recCanvas = document.createElement('canvas'), rctx = recCanvas.getContext('2d');
+let rec = null, recChunks = [], recT0 = 0, recTimer = 0, recFile = null, recUrl = '';
+
+function pickMime() {
+  const list = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  if (!window.MediaRecorder) return null;
+  return list.find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) ?? '';
+}
+
+function composeFrame() {
+  const W = recCanvas.width, H = recCanvas.height;
+  rctx.save();
+  if (facing === 'user') { rctx.translate(W, 0); rctx.scale(-1, 1); } // same mirror as the screen
+  rctx.drawImage(video, 0, 0, W, H);
+  if (canvas.width) rctx.drawImage(canvas, 0, 0, W, H);
+  rctx.restore();
+  const u = Math.max(W, H) / 400;
+  const box = (x, y, w, h) => { rctx.fillStyle = 'rgba(0,0,0,.55)'; rctx.beginPath(); rctx.roundRect ? rctx.roundRect(x, y, w, h, u * 6) : rctx.rect(x, y, w, h); rctx.fill(); };
+  const font = (px, w = 800) => `${w} ${Math.round(px)}px -apple-system, system-ui, sans-serif`;
+  // reps box (top-left)
+  box(u * 6, u * 6, u * 70, u * 56);
+  rctx.textAlign = 'center'; rctx.fillStyle = '#22e07a'; rctx.font = font(u * 38);
+  rctx.fillText(String(counter.count), u * 41, u * 44);
+  rctx.fillStyle = '#bbb'; rctx.font = font(u * 7, 600); rctx.fillText('REPS', u * 41, u * 56);
+  // angle box (top-right)
+  box(W - u * 86, u * 6, u * 80, u * 56);
+  rctx.fillStyle = '#fff'; rctx.font = font(u * 24, 700);
+  rctx.fillText(Number.isFinite(smooth) ? `${Math.round(smooth)}°` : '--', W - u * 46, u * 32);
+  rctx.fillStyle = '#bbb'; rctx.font = font(u * 7, 600); rctx.fillText(ex.joint, W - u * 46, u * 43);
+  rctx.fillStyle = '#ffd24a'; rctx.font = font(u * 7, 700); rctx.fillText(ui.phase.textContent, W - u * 46, u * 55);
+  // exercise + last rep range of motion (bottom)
+  box(u * 6, H - u * 30, W - u * 12, u * 24);
+  rctx.textAlign = 'left'; rctx.fillStyle = '#fff'; rctx.font = font(u * 10, 700);
+  rctx.fillText(`${exName === 'curl' ? 'CURL' : 'SQUAT'}   ·   last rep ${ui.lastRom.textContent}   ·   ${ui.bestRom.textContent}`, u * 12, H - u * 14);
+}
+
+function startRec() {
+  const mime = pickMime();
+  if (mime === null || !recCanvas.captureStream) { alert('Recording is not supported in this browser.'); return; }
+  const W = video.videoWidth || 720, H = video.videoHeight || 1280;
+  recCanvas.width = W; recCanvas.height = H;
+  composeFrame();
+  const opts = { videoBitsPerSecond: 4_000_000 }; if (mime) opts.mimeType = mime;
+  const r = new MediaRecorder(recCanvas.captureStream(30), opts);
+  recChunks = [];
+  r.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+  r.onstop = () => finishRec(r.mimeType || mime || 'video/mp4');
+  r.start(1000);
+  rec = r; recT0 = performance.now();
+  $('rec').classList.add('on'); $('flip').disabled = true;
+  recTimer = setInterval(() => {
+    const s = Math.floor((performance.now() - recT0) / 1000);
+    $('recTxt').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 250);
+  $('recTxt').textContent = '0:00';
+}
+
+function stopRec() {
+  if (!rec) return;
+  const r = rec; rec = null;
+  clearInterval(recTimer);
+  $('rec').classList.remove('on'); $('recTxt').textContent = 'REC'; $('flip').disabled = false;
+  r.stream.getTracks().forEach((t) => t.stop());
+  r.stop();
+}
+
+function finishRec(type) {
+  const base = type.split(';')[0];
+  const ext = base.includes('mp4') ? 'mp4' : 'webm';
+  const blob = new Blob(recChunks, { type: base });
+  recChunks = [];
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  const name = `reps-${exName}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+  recFile = new File([blob], name, { type: base });
+  if (recUrl) URL.revokeObjectURL(recUrl);
+  recUrl = URL.createObjectURL(blob);
+  $('savedVid').src = recUrl;
+  const dl = $('dlLink'); dl.href = recUrl; dl.download = name;
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [recFile] }));
+  $('saveBtn').style.display = canShare ? '' : 'none';
+  dl.textContent = canShare ? 'Or download the file' : 'Save video (download)';
+  $('saved').classList.remove('hidden');
+  window.__lastRec = { name, type: base, size: blob.size, canShare };
+}
+
+$('rec').addEventListener('click', () => (rec ? stopRec() : startRec()));
+$('saveBtn').addEventListener('click', async () => {
+  // iPhone: opens the share sheet → "Save Video" puts it in Photos
+  try { await navigator.share({ files: [recFile] }); }
+  catch (e) { if (e.name !== 'AbortError') { console.warn(e); $('dlLink').click(); } }
+});
+$('closeSaved').addEventListener('click', () => {
+  $('saved').classList.add('hidden');
+  $('savedVid').removeAttribute('src'); $('savedVid').load();
+  if (recUrl) { URL.revokeObjectURL(recUrl); recUrl = ''; }
+  recFile = null;
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopRec(); });
 
 setExercise('squat');
