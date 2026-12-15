@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Rep Counter</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div id="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="overlay"></canvas>
+</div>
+
+<header id="top">
+  <div id="exercise" role="tablist">
+    <button data-ex="squat" class="on">Squat</button>
+    <button data-ex="curl">Curl</button>
+  </div>
+  <button id="flip" title="Switch camera" aria-label="Switch camera">⟲</button>
+</header>
+
+<section id="hud">
+  <div id="repsBox"><div id="reps">0</div><div class="lbl">REPS</div></div>
+  <div id="angleBox">
+    <div><span id="angle">--</span><span class="deg">°</span></div>
+    <div class="lbl" id="jointLbl">KNEE</div>
+    <div id="phase">—</div>
+  </div>
+</section>
+
+<section id="rom">
+  <div id="gauge"><div id="gaugeBand"></div><div id="gaugeDown"></div><div id="gaugeUp"></div><div id="gaugeNow"></div></div>
+  <div id="romTxt">
+    <div><span class="lbl">LAST REP</span> <b id="lastRom">--</b></div>
+    <div class="small" id="lastMinMax">min -- · max --</div>
+    <div class="small" id="bestRom">best ROM --</div>
+  </div>
+  <button id="reset">Reset</button>
+</section>
+
+<div id="start">
+  <h1>Rep Counter</h1>
+  <p>Live body tracking. Counts squats and curls and shows your range of motion.</p>
+  <p class="small">Everything runs on this phone. No video is uploaded, saved or shared.</p>
+  <button id="go">Start camera</button>
+  <p class="small" id="status"></p>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
