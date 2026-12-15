@@ -58,3 +58,17 @@ html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: h
 #saveBtn { font: 700 20px inherit; font-family: inherit; padding: 16px 32px; border-radius: 14px; border: 0; background: #22e07a; color: #000; }
 #dlLink { color: #9cf; font-size: 16px; }
 #closeSaved { font: 600 16px inherit; font-family: inherit; padding: 10px 24px; border-radius: 12px; border: 0; background: #444; color: #fff; }
+
+#zoom { position: fixed; left: 12px; bottom: calc(env(safe-area-inset-bottom) + 150px); z-index: 6; display: flex; gap: 4px;
+  padding: 4px; border-radius: 28px; background: rgba(0,0,0,.55); backdrop-filter: blur(8px); }
+#zoom button { font: 700 16px inherit; font-family: inherit; color: #fff; background: none; border: 0; width: 50px; height: 44px; border-radius: 22px; }
+#zoom button.on { background: #ffd24a; color: #000; }
+#zoom button:disabled { opacity: .5; }
+#zoomRow { position: fixed; left: 12px; right: 130px; bottom: calc(env(safe-area-inset-bottom) + 212px); z-index: 6; display: flex; align-items: center; gap: 10px;
+  padding: 8px 14px; border-radius: 22px; background: rgba(0,0,0,.55); backdrop-filter: blur(8px); }
+#zoomRow.hidden { display: none; }
+#zoomVal { font: 700 15px inherit; font-family: inherit; min-width: 34px; color: #ffd24a; }
+#zoomSlider { flex: 1; accent-color: #ffd24a; }
+#toast { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 15; max-width: 300px; text-align: center;
+  background: rgba(0,0,0,.8); color: #fff; padding: 14px 18px; border-radius: 14px; font-size: 16px; opacity: 0; pointer-events: none; transition: opacity .25s; }
+#toast.show { opacity: 1; }

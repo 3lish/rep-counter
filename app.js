@@ -13,6 +13,7 @@ const ui = {
 };
 
 let exName = 'squat', ex = EXERCISES.squat, counter = new RepCounter(ex);
+let camId = null, wantZoom = null; // zoom-out state (see 'zoom' below)
 let facing = 'user', stream = null, landmarker = null, side = 'left';
 let smooth = NaN, lastVideoTime = -1, wakeLock = null;
 let fps = 0, fpsT = performance.now(), fpsN = 0;
@@ -48,13 +49,15 @@ function withTimeout(p, ms, what) {
 
 async function startCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
+  const size = { width: { ideal: 720 }, height: { ideal: 1280 }, frameRate: { ideal: 30 } };
   stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
-    video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 1280 }, frameRate: { ideal: 30 } },
+    video: camId ? { deviceId: { exact: camId }, ...size } : { facingMode: facing, ...size },
   });
   video.srcObject = stream;
   await video.play();
   document.body.classList.toggle('mirror', facing === 'user');
+  await setupZoom();
 }
 
 async function keepAwake() {
@@ -81,7 +84,7 @@ $('go').addEventListener('click', async () => {
 
 $('flip').addEventListener('click', async () => {
   if (rec) return; // keep one camera for the whole recording
-  facing = facing === 'user' ? 'environment' : 'user';
+  facing = facing === 'user' ? 'environment' : 'user'; camId = null; wantZoom = null;
   try { await startCamera(); } catch (e) { console.error(e); }
 });
 
@@ -200,6 +203,107 @@ function onRep(rep) {
   ui.bestRom.textContent = `best ROM ${Math.round(best)}°`;
   if (navigator.vibrate) navigator.vibrate(60);
 }
+
+// ---------- zoom out (0.5× / 1× + slider) ----------
+// So the whole body fits when the phone is close. Order of tries for 0.5×:
+// 1) the camera's own zoom control (Safari/Chrome 'zoom' constraint) if it can go wider than now,
+// 2) the ultra-wide back camera from the camera list (iPhone 11 and newer),
+// 3) any other back camera whose zoom control goes wider (iPhone "dual/triple" virtual camera).
+// If none: a short note, and the app keeps working at 1×. The front camera of an iPhone has no ultra-wide.
+let baseZoom = null, zoomCaps = null, ultraCache;
+const zoomTrack = () => stream && stream.getVideoTracks()[0];
+const capsOf = (t) => { try { return (t.getCapabilities && t.getCapabilities()) || {}; } catch { return {}; } };
+const zoomOf = (t) => { try { return t.getSettings().zoom; } catch { return undefined; } };
+
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+async function setupZoom() {
+  const t = zoomTrack(); if (!t) return;
+  const c = capsOf(t).zoom;
+  zoomCaps = c && Number.isFinite(c.min) && Number.isFinite(c.max) && c.max > c.min ? c : null;
+  if (zoomCaps) {
+    if (wantZoom != null) { try { await t.applyConstraints({ advanced: [{ zoom: wantZoom }] }); } catch {} }
+    const now = zoomOf(t) ?? zoomCaps.min;
+    if (baseZoom == null || !camId) baseZoom = wantZoom == null ? now : baseZoom; // "1×" = the camera's normal view
+    const sl = $('zoomSlider');
+    sl.min = zoomCaps.min; sl.max = Math.min(zoomCaps.max, baseZoom * 5); sl.step = zoomCaps.step || 0.1; sl.value = now;
+  }
+  $('zoomRow').classList.toggle('hidden', !zoomCaps);
+  showZoom();
+}
+
+function showZoom() {
+  const t = zoomTrack();
+  const z = zoomCaps ? zoomOf(t) ?? baseZoom : null;
+  const rel = camId === ultraCache?.id && ultraCache?.kind === 'ultra' ? 0.5 : z != null && baseZoom ? z / baseZoom : 1;
+  $('zoomVal').textContent = `${(Math.round(rel * 10) / 10)}×`;
+  $('z05').classList.toggle('on', rel < 0.95); $('z1').classList.toggle('on', rel >= 0.95 && rel <= 1.05);
+  window.__zoom = { rel, zoom: z ?? null, base: baseZoom, caps: zoomCaps, camId, facing };
+}
+
+async function applyZoom(z) {
+  const t = zoomTrack(); if (!t || !zoomCaps) return false;
+  z = Math.max(zoomCaps.min, Math.min(zoomCaps.max, z));
+  try { await t.applyConstraints({ advanced: [{ zoom: z }] }); wantZoom = z; $('zoomSlider').value = z; showZoom(); return true; }
+  catch (e) { console.warn('zoom', e); return false; }
+}
+
+async function findWider() {
+  if (ultraCache !== undefined) return ultraCache;
+  ultraCache = null;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const cur = zoomTrack()?.getSettings().deviceId;
+  // labels are shown after camera permission; iPhone (English): "Back Ultra Wide Camera"
+  const ultra = cams.find((d) => /ultra|ultraweit|ultra.?gran|grand.?angle|فائق/i.test(d.label) && d.deviceId !== cur);
+  if (ultra) return (ultraCache = { id: ultra.deviceId, kind: 'ultra' });
+  // otherwise look for a back camera whose zoom control goes wider than its normal view
+  const front = /front|user|selfie|facetime|أمام/i;
+  for (const d of cams) {
+    if (d.deviceId === cur || front.test(d.label)) continue;
+    let s;
+    try {
+      stream.getTracks().forEach((x) => x.stop());
+      s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: d.deviceId } } });
+      const tr = s.getVideoTracks()[0], c = capsOf(tr).zoom, now = zoomOf(tr);
+      if (c && now != null && c.min < now - 0.05) ultraCache = { id: d.deviceId, kind: 'zoom', min: c.min, base: now };
+    } catch {} finally { if (s) s.getTracks().forEach((x) => x.stop()); }
+    if (ultraCache) break;
+  }
+  return ultraCache;
+}
+
+async function zoomOut() {
+  if (rec) { toast('Stop recording first.'); return; }
+  if (zoomCaps && baseZoom && zoomCaps.min < baseZoom - 0.05) { await applyZoom(Math.max(zoomCaps.min, baseZoom * 0.5)); return; }
+  const btn = $('z05'); btn.disabled = true;
+  try {
+    const w = await findWider();
+    if (!w) {
+      toast(facing === 'user' ? 'The front camera can’t zoom out. Use the back camera (⟲) for 0.5×.' : 'This camera can’t zoom out more.');
+      if (!zoomTrack() || zoomTrack().readyState === 'ended') await startCamera();
+      return;
+    }
+    if (facing === 'user') toast('Switched to the back camera for 0.5×.');
+    camId = w.id; facing = 'environment';
+    wantZoom = w.kind === 'zoom' ? Math.max(w.min, w.base * 0.5) : null;
+    if (w.kind === 'zoom') baseZoom = w.base;
+    await startCamera();
+  } catch (e) { console.error(e); toast('Could not switch camera.'); camId = null; wantZoom = null; try { await startCamera(); } catch {} }
+  finally { btn.disabled = false; showZoom(); }
+}
+
+async function zoomReset() {
+  if (rec) { toast('Stop recording first.'); return; }
+  if (camId && ultraCache?.kind === 'ultra' && camId === ultraCache.id) { camId = null; wantZoom = null; baseZoom = null; await startCamera(); return; }
+  if (zoomCaps && baseZoom) await applyZoom(baseZoom);
+}
+
+$('z05').addEventListener('click', zoomOut);
+$('z1').addEventListener('click', zoomReset);
+$('zoomSlider').addEventListener('input', (e) => applyZoom(Number(e.target.value)));
 
 // ---------- recording (stays on this phone) ----------
 // The live view (camera + skeleton + angle) and the rep count are drawn into one canvas,
